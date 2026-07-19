@@ -1,0 +1,10 @@
+/.idea
+config.json
+/node_modules
+/package-lock.json
+/analisi-index-pi.md
+/analisi-index-vibe.md
+/IMPLEMENTATION_PLAN.md
+/FUTURE_IMPLEMENTATIONS.md
+/test/
+/INSTALL.md
