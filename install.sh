@@ -29,12 +29,10 @@ OPTIONAL_FILES=(
 # Function to find PI extensions directory
 find_pi_extensions_dir() {
   local pi_dir=""
-  
+
   # Try standard PI config path (~/.pi/agent)
-  if [ -d "$HOME/.pi/agent/extensions" ]; then
-    pi_dir="$HOME/.pi/agent/extensions/gondolin"
-  elif [ -d "$HOME/.pi/agent" ]; then
-    pi_dir="$HOME/.pi/agent/extensions/gondolin"
+  if [ -d "$HOME/.pi/agent" ]; then
+    pi_dir="$HOME/.pi/agent/extensions"
   fi
   
   echo "$pi_dir"
@@ -49,7 +47,7 @@ find_pi_docs_path() {
     # Find the latest node version
     local node_dir=$(ls -td "$HOME/.local/share/mise/installs/node/"* 2>/dev/null | head -1)
     if [ -n "$node_dir" ] && [ -d "$node_dir/lib/node_modules/@earendil-works/pi-coding-agent" ]; then
-      pi_docs_path="$node_dir/lib/node_modules/@earendil-works/pi-coding-agent"
+      pi_docs_path=$(readlink -f "$node_dir/lib/node_modules/@earendil-works/pi-coding-agent" 2>/dev/null || echo "$node_dir/lib/node_modules/@earendil-works/pi-coding-agent")
     fi
   fi
   
@@ -57,7 +55,7 @@ find_pi_docs_path() {
   if [ -z "$pi_docs_path" ] && command -v npm &>/dev/null; then
     local npm_path=$(npm root -g 2>/dev/null)
     if [ -n "$npm_path" ] && [ -d "$npm_path/@earendil-works/pi-coding-agent" ]; then
-      pi_docs_path="$npm_path/@earendil-works/pi-coding-agent"
+      pi_docs_path=$(readlink -f "$npm_path/@earendil-works/pi-coding-agent" 2>/dev/null || echo "$npm_path/@earendil-works/pi-coding-agent")
     fi
   fi
   
@@ -68,9 +66,9 @@ find_pi_docs_path() {
 ask_pi_path() {
   read -p "Enter the full path to PI extensions directory (e.g., ~/.pi/agent/extensions): " pi_path
   
-  # Append /gondolin if not present
+  # Append /pi-gondolin if not present
   if [[ "$pi_path" != */gondolin ]]; then
-    pi_path="$pi_path/gondolin"
+    pi_path="$pi_path/pi-gondolin"
   fi
   
   echo "$pi_path"
@@ -79,6 +77,8 @@ ask_pi_path() {
 # Function to ask user for PI docs path
 ask_pi_docs_path() {
   read -p "Enter the full path to PI documentation (e.g., ~/.local/share/mise/installs/node/.../pi-coding-agent): " pi_docs_path
+  # Resolve symlinks to get real path
+  pi_docs_path=$(readlink -f "$pi_docs_path" 2>/dev/null || echo "$pi_docs_path")
   echo "$pi_docs_path"
 }
 
@@ -193,19 +193,20 @@ main() {
     echo -e "${YELLOW}Installation cancelled${NC}"
     exit 0
   fi
-  
+
+  PI_GONDOLIN_INSTALL_DIR="${PI_EXTENSIONS_DIR}/pi-gondolin"
   # Copy files
-  copy_files "$PI_EXTENSIONS_DIR"
+  copy_files "$PI_GONDOLIN_INSTALL_DIR"
   
   # Install dependencies
   echo -e "\n${YELLOW}📦 Installing dependencies...${NC}"
-  if [ -f "$PI_EXTENSIONS_DIR/package.json" ]; then
-    cd "$PI_EXTENSIONS_DIR"
+  if [ -f "$PI_GONDOLIN_INSTALL_DIR/package.json" ]; then
+    cd "$PI_GONDOLIN_INSTALL_DIR"
     if npm install --ignore-scripts; then
       echo -e "${GREEN}✓${NC} Dependencies installed successfully"
     else
       echo -e "${RED}✗${NC} Failed to install dependencies"
-      echo -e "${YELLOW}You may need to run 'npm install --ignore-scripts' manually in ${PI_EXTENSIONS_DIR}${NC}"
+      echo -e "${YELLOW}You may need to run 'npm install --ignore-scripts' manually in ${PI_GONDOLIN_INSTALL_DIR}${NC}"
     fi
     cd - >/dev/null
   fi
@@ -229,14 +230,16 @@ main() {
   # Update config.json with the PI docs path
   if [ -n "$PI_DOCS_PATH" ]; then
     echo -e "\n${YELLOW}📝 Updating config.json with PI documentation path...${NC}"
+    # Ensure we use the real path (no symlinks)
+    local real_pi_docs_path=$(readlink -f "$PI_DOCS_PATH" 2>/dev/null || echo "$PI_DOCS_PATH")
     echo '{
-  "piDocsPath": "'"$PI_DOCS_PATH"'"
-}' > "$PI_EXTENSIONS_DIR/config.json"
-    echo -e "${GREEN}✓${NC} Updated config.json with piDocsPath: ${PI_DOCS_PATH}"
+  "piDocsPath": "'"$real_pi_docs_path"'"
+}' > "$PI_GONDOLIN_INSTALL_DIR/config.json"
+    echo -e "${GREEN}✓${NC} Updated config.json with piDocsPath: ${real_pi_docs_path}"
   fi
   
   # Verify
-  verify_installation "$PI_EXTENSIONS_DIR"
+  verify_installation "$PI_GONDOLIN_INSTALL_DIR"
 }
 
 main "$@"
