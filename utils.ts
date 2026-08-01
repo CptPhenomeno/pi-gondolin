@@ -1,5 +1,5 @@
 import path from "node:path";
-import { CONFIG, piDocsPath } from "./vm.js";
+import { CONFIG, readOnlyMounts } from "./vm.js";
 
 export function stripAtPrefix(value: string): string {
 	return value.startsWith("@") ? value.slice(1) : value;
@@ -26,11 +26,12 @@ export function toGuestPath(hostCwd: string, inputPath: string): string {
 	
 	const normalizedHostPath = toPosix(path.resolve(trimmed));
 	
-	if (piDocsPath) {
-		const normalizedPiDocsPath = toPosix(path.resolve(piDocsPath));
-		if (normalizedHostPath.startsWith(normalizedPiDocsPath)) {
-			const relativePath = normalizedHostPath.slice(normalizedPiDocsPath.length);
-			return path.posix.join(CONFIG.VM.GUEST_PI_DOCS, relativePath);
+	// Check if the path matches any read-only mount (sorted by specificity)
+	for (const mount of readOnlyMounts) {
+		const normalizedMountPath = toPosix(path.resolve(mount.hostPath));
+		if (normalizedHostPath.startsWith(normalizedMountPath)) {
+			const relativePath = normalizedHostPath.slice(normalizedMountPath.length);
+			return path.posix.join(mount.guestPath, relativePath);
 		}
 	}
 	

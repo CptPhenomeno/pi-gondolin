@@ -38,6 +38,18 @@ find_pi_extensions_dir() {
   echo "$pi_dir"
 }
 
+# Function to find PI home directory path
+find_pi_home_path() {
+  local pi_home_path=""
+  
+  # Try standard PI home path
+  if [ -d "$HOME/.pi/agent" ]; then
+    pi_home_path="$HOME/.pi/agent"
+  fi
+  
+  echo "$pi_home_path"
+}
+
 # Function to find PI documentation path
 find_pi_docs_path() {
   local pi_docs_path=""
@@ -72,6 +84,14 @@ ask_pi_path() {
   fi
   
   echo "$pi_path"
+}
+
+# Function to ask user for PI home path
+ask_pi_home_path() {
+  read -p "Enter the full path to PI home directory (e.g., ~/.pi/agent): " pi_home_path
+  # Resolve symlinks to get real path
+  pi_home_path=$(readlink -f "$pi_home_path" 2>/dev/null || echo "$pi_home_path")
+  echo "$pi_home_path"
 }
 
 # Function to ask user for PI docs path
@@ -123,9 +143,10 @@ copy_files() {
   if [ ! -f "$target_dir/config.json" ]; then
     echo -e "${YELLOW}📝 Creating empty config.json...${NC}"
     echo '{
-  "piDocsPath": "INSERT_YOUR_ABSOLUTE_PATH_HERE"
+  "piDocsPath": "INSERT_YOUR_ABSOLUTE_PATH_HERE",
+  "piHomePath": "INSERT_YOUR_PI_HOME_PATH_HERE"
 }' > "$target_dir/config.json"
-    echo -e "${GREEN}✓${NC} Created: config.json (edit with your actual path)"
+    echo -e "${GREEN}✓${NC} Created: config.json (edit with your actual paths)"
     copied_count=$((copied_count + 1))
   fi
   
@@ -211,6 +232,22 @@ main() {
     cd - >/dev/null
   fi
   
+  # Find and configure PI home path
+  echo -e "\n${YELLOW}🏠 Looking for PI home directory path...${NC}"
+  PI_HOME_PATH=$(find_pi_home_path)
+  
+  if [ -n "$PI_HOME_PATH" ]; then
+    echo -e "${GREEN}✓${NC} Found PI home at: ${PI_HOME_PATH}"
+    read -p "Use this path for piHomePath in config.json? [Y/n] " -n 1 -r
+    echo ""
+    if [[ $REPLY =~ ^[Nn]$ ]]; then
+      PI_HOME_PATH=$(ask_pi_home_path)
+    fi
+  else
+    echo -e "${YELLOW}⚠️  Could not automatically find PI home directory path${NC}"
+    PI_HOME_PATH=$(ask_pi_home_path)
+  fi
+  
   # Find and configure PI docs path
   echo -e "\n${YELLOW}📚 Looking for PI documentation path...${NC}"
   PI_DOCS_PATH=$(find_pi_docs_path)
@@ -227,15 +264,18 @@ main() {
     PI_DOCS_PATH=$(ask_pi_docs_path)
   fi
   
-  # Update config.json with the PI docs path
-  if [ -n "$PI_DOCS_PATH" ]; then
-    echo -e "\n${YELLOW}📝 Updating config.json with PI documentation path...${NC}"
-    # Ensure we use the real path (no symlinks)
+  # Update config.json with both paths
+  if [ -n "$PI_HOME_PATH" ] && [ -n "$PI_DOCS_PATH" ]; then
+    echo -e "\n${YELLOW}📝 Updating config.json with PI paths...${NC}"
+    # Ensure we use the real paths (no symlinks)
+    local real_pi_home_path=$(readlink -f "$PI_HOME_PATH" 2>/dev/null || echo "$PI_HOME_PATH")
     local real_pi_docs_path=$(readlink -f "$PI_DOCS_PATH" 2>/dev/null || echo "$PI_DOCS_PATH")
     echo '{
-  "piDocsPath": "'"$real_pi_docs_path"'"
+  "piDocsPath": "'"$real_pi_docs_path"'",
+  "piHomePath": "'"$real_pi_home_path"'"
 }' > "$PI_GONDOLIN_INSTALL_DIR/config.json"
     echo -e "${GREEN}✓${NC} Updated config.json with piDocsPath: ${real_pi_docs_path}"
+    echo -e "${GREEN}✓${NC} Updated config.json with piHomePath: ${real_pi_home_path}"
   fi
   
   # Verify

@@ -7,6 +7,7 @@ export const CONFIG = {
 	VM: {
 		GUEST_WORKSPACE: "/workspace",
 		GUEST_PI_DOCS: "/pi-docs",
+		GUEST_PI_HOME: "/pi-home",
 	},
 	TOOLS: {
 		GREP: {
@@ -15,16 +16,24 @@ export const CONFIG = {
 	},
 } as const;
 
+export interface MountConfig {
+	hostPath: string;
+	guestPath: string;
+}
+
 export interface GondolinConfig {
 	piDocsPath: string;
+	piHomePath: string;
+	readOnlyMounts?: MountConfig[];
 }
 
 let vm: VM | undefined;
 let vmStarting: Promise<VM> | undefined;
 let shellPath = "/bin/sh";
 let piDocsPath: string | null = null;
+let readOnlyMounts: MountConfig[] = [];
 
-export { piDocsPath };
+export { piDocsPath, readOnlyMounts };
 
 async function loadConfig(): Promise<GondolinConfig> {
 	try {
@@ -34,12 +43,15 @@ async function loadConfig(): Promise<GondolinConfig> {
 		if (!config.piDocsPath) {
 			throw new Error("piDocsPath is required in configuration file");
 		}
+		if (!config.piHomePath) {
+			throw new Error("piHomePath is required in configuration file");
+		}
 		return config;
 	} catch (error) {
-		if (error instanceof Error && error.message.includes("piDocsPath is required")) {
+		if (error instanceof Error && (error.message.includes("piDocsPath is required") || error.message.includes("piHomePath is required"))) {
 			throw error;
 		}
-		throw new Error("Invalid or missing configuration file: piDocsPath is required");
+		throw new Error("Invalid or missing configuration file: piDocsPath and piHomePath are required");
 	}
 }
 
@@ -59,10 +71,47 @@ export async function startVm(ctx?: ExtensionContext): Promise<VM> {
 	
 	piDocsPath = config.piDocsPath;
 	
-	const mounts = {
+	// Build read-only mounts array and validate
+	readOnlyMounts = [];
+	
+	// Always add pi-docs as a read-only mount
+	readOnlyMounts.push({
+		hostPath: config.piDocsPath,
+		guestPath: CONFIG.VM.GUEST_PI_DOCS,
+	});
+	
+	// Always add pi-home as a read-only mount
+	readOnlyMounts.push({
+		hostPath: config.piHomePath,
+		guestPath: CONFIG.VM.GUEST_PI_HOME,
+	});
+	
+	// Add custom read-only mounts from config
+	if (config.readOnlyMounts) {
+		for (const mount of config.readOnlyMounts) {
+			if (!path.isAbsolute(mount.hostPath)) {
+				throw new Error(`readOnlyMounts.hostPath must be an absolute path: ${mount.hostPath}`);
+			}
+			try {
+				await fs.access(mount.hostPath, fs.constants.R_OK);
+			} catch {
+				throw new Error(`Read-only mount path not readable: ${mount.hostPath}`);
+			}
+			readOnlyMounts.push(mount);
+		}
+	}
+	
+	// Sort by hostPath length (descending) so more specific paths are checked first
+	readOnlyMounts.sort((a, b) => b.hostPath.length - a.hostPath.length);
+	
+	// Build VM mounts object
+	const mounts: Record<string, any> = {
 		[CONFIG.VM.GUEST_WORKSPACE]: new RealFSProvider(process.cwd()),
-		[CONFIG.VM.GUEST_PI_DOCS]: new ReadonlyProvider(new RealFSProvider(config.piDocsPath)),
 	};
+	
+	for (const mount of readOnlyMounts) {
+		mounts[mount.guestPath] = new ReadonlyProvider(new RealFSProvider(mount.hostPath));
+	}
 	
 	const created = await VM.create({
 		sessionLabel: `pi ${path.basename(process.cwd())}`,
