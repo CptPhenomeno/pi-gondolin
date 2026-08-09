@@ -2,6 +2,7 @@ import path from "node:path";
 import { promises as fs } from "node:fs";
 import { RealFSProvider, ReadonlyProvider, VM } from "@earendil-works/gondolin";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { MissingPiDocsPathError, MissingPiHomePathError } from "./errors.ts";
 
 export const CONFIG = {
 	VM: {
@@ -27,6 +28,10 @@ export interface GondolinConfig {
 	readOnlyMounts?: MountConfig[];
 }
 
+// Path ai file di configurazione
+const GLOBAL_CONFIG_PATH = path.join(__dirname, "config.json");
+const PROJECT_CONFIG_PATH = path.join(process.cwd(), ".pi-gondolin", "config.json");
+
 let vm: VM | undefined;
 let vmStarting: Promise<VM> | undefined;
 let shellPath = "/bin/sh";
@@ -35,29 +40,96 @@ let readOnlyMounts: MountConfig[] = [];
 
 export { piDocsPath, readOnlyMounts };
 
-async function loadConfig(): Promise<GondolinConfig> {
+// Carica SOLO il config globale (validando piDocsPath e piHomePath)
+async function loadGlobalConfig(): Promise<GondolinConfig> {
 	try {
-		const configPath = path.join(__dirname, "config.json");
-		const content = await fs.readFile(configPath, "utf8");
+		const content = await fs.readFile(GLOBAL_CONFIG_PATH, "utf8");
 		const config = JSON.parse(content) as GondolinConfig;
+
 		if (!config.piDocsPath) {
-			throw new Error("piDocsPath is required in configuration file");
+			throw new MissingPiDocsPathError();
 		}
 		if (!config.piHomePath) {
-			throw new Error("piHomePath is required in configuration file");
+			throw new MissingPiHomePathError();
 		}
 		return config;
 	} catch (error) {
-		if (error instanceof Error && (error.message.includes("piDocsPath is required") || error.message.includes("piHomePath is required"))) {
-			throw error;
+		if (error instanceof MissingPiDocsPathError || error instanceof MissingPiHomePathError) {
+			throw error; // Re-throw errori specifici
 		}
-		throw new Error("Invalid or missing configuration file: piDocsPath and piHomePath are required");
+		throw new Error("Invalid or missing global configuration file");
 	}
+}
+
+// Merge tra config globale e config di progetto
+async function loadMergedConfig(): Promise<GondolinConfig> {
+	// 1. Carica config globale (obbligatorio)
+	const globalConfig = await loadGlobalConfig();
+
+	// 2. Carica config di progetto (opzionale)
+	let projectConfig: Partial<GondolinConfig> = {};
+	try {
+		const content = await fs.readFile(PROJECT_CONFIG_PATH, "utf8");
+		projectConfig = JSON.parse(content) as Partial<GondolinConfig>;
+	} catch (error) {
+		if (error.code !== "ENOENT") {
+			console.warn(`⚠️  Warning: Could not parse project config.json: ${error.message}`);
+		}
+	}
+
+	// 3. VALIDA: piDocsPath/piHomePath non possono essere nel config di progetto
+	if (projectConfig.piDocsPath !== undefined) {
+		throw new Error(
+			"❌ piDocsPath cannot be configured in project config.json. " +
+			"Use the global extension config.json instead."
+		);
+	}
+	if (projectConfig.piHomePath !== undefined) {
+		throw new Error(
+			"❌ piHomePath cannot be configured in project config.json. " +
+			"Use the global extension config.json instead."
+		);
+	}
+
+	// 4. MERGE INTELLIGENTE per readOnlyMounts (senza sort, verra' fatto in startVm)
+	const allMounts = [
+		...(globalConfig.readOnlyMounts || []),
+		...(projectConfig.readOnlyMounts || [])
+	];
+
+	// Deduplicazione (evita mount identici)
+	const seen = new Set<string>();
+	const uniqueMounts: MountConfig[] = [];
+	for (const mount of allMounts) {
+		const key = `${mount.hostPath}:${mount.guestPath}`;
+		if (!seen.has(key)) {
+			seen.add(key);
+			uniqueMounts.push(mount);
+		}
+	}
+
+	// 5. Costruisci config finale
+	const merged: GondolinConfig = {
+		piDocsPath: globalConfig.piDocsPath,
+		piHomePath: globalConfig.piHomePath,
+		readOnlyMounts: uniqueMounts,
+	};
+
+	// 6. Applica precedenza progetto per altre proprieta'
+	const { readOnlyMounts, piDocsPath, piHomePath, ...otherProjectConfig } = projectConfig;
+	Object.assign(merged, otherProjectConfig);
+
+	return merged;
+}
+
+// Funzione legacy per compatibilita' (ora usa il merge)
+async function loadConfig(): Promise<GondolinConfig> {
+	return loadMergedConfig();
 }
 
 export async function startVm(ctx?: ExtensionContext): Promise<VM> {
 	ctx?.ui.setStatus("gondolin", ctx.ui.theme.fg("accent", `Gondolin: starting ${CONFIG.VM.GUEST_WORKSPACE}`));
-	const config = await loadConfig();
+	const config = await loadMergedConfig();
 	
 	if (!path.isAbsolute(config.piDocsPath)) {
 		throw new Error(`piDocsPath must be an absolute path: ${config.piDocsPath}`);

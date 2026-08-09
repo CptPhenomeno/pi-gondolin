@@ -17,6 +17,7 @@ REQUIRED_FILES=(
   "vm.ts"
   "utils.ts"
   "tools.ts"
+  "errors.ts"
   "package.json"
   "tsconfig.json"
 )

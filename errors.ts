@@ -1,0 +1,15 @@
+// Custom errors for gondolin configuration validation
+
+export class MissingPiDocsPathError extends Error {
+	constructor(message: string = "piDocsPath is required in configuration file") {
+		super(message);
+		this.name = "MissingPiDocsPathError";
+	}
+}
+
+export class MissingPiHomePathError extends Error {
+	constructor(message: string = "piHomePath is required in configuration file") {
+		super(message);
+		this.name = "MissingPiHomePathError";
+	}
+}
