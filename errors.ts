@@ -13,3 +13,10 @@ export class MissingPiHomePathError extends Error {
 		this.name = "MissingPiHomePathError";
 	}
 }
+
+export class SystemPathError extends Error {
+	constructor(path: string, message: string = `Path resolves to a system directory which is not allowed: ${path}`) {
+		super(message);
+		this.name = "SystemPathError";
+	}
+}

@@ -55,51 +55,14 @@ find_pi_home_path() {
 find_pi_docs_path() {
   local pi_docs_path=""
   
-  # Try standard PI documentation path
-  if [ -d "$HOME/.local/share/mise/installs/node" ]; then
-    # Find the latest node version
-    local node_dir=$(ls -td "$HOME/.local/share/mise/installs/node/"* 2>/dev/null | head -1)
-    if [ -n "$node_dir" ] && [ -d "$node_dir/lib/node_modules/@earendil-works/pi-coding-agent" ]; then
-      pi_docs_path=$(readlink -f "$node_dir/lib/node_modules/@earendil-works/pi-coding-agent" 2>/dev/null || echo "$node_dir/lib/node_modules/@earendil-works/pi-coding-agent")
-    fi
-  fi
-  
-  # Also try global npm path
-  if [ -z "$pi_docs_path" ] && command -v npm &>/dev/null; then
+  # Try global npm path only
+  if command -v npm &>/dev/null; then
     local npm_path=$(npm root -g 2>/dev/null)
     if [ -n "$npm_path" ] && [ -d "$npm_path/@earendil-works/pi-coding-agent" ]; then
-      pi_docs_path=$(readlink -f "$npm_path/@earendil-works/pi-coding-agent" 2>/dev/null || echo "$npm_path/@earendil-works/pi-coding-agent")
+      pi_docs_path="$npm_path/@earendil-works/pi-coding-agent"
     fi
   fi
   
-  echo "$pi_docs_path"
-}
-
-# Function to ask user for PI path
-ask_pi_path() {
-  read -p "Enter the full path to PI extensions directory (e.g., ~/.pi/agent/extensions): " pi_path
-  
-  # Append /pi-gondolin if not present
-  if [[ "$pi_path" != */gondolin ]]; then
-    pi_path="$pi_path/pi-gondolin"
-  fi
-  
-  echo "$pi_path"
-}
-
-# Function to ask user for PI home path
-ask_pi_home_path() {
-  read -p "Enter the full path to PI home directory (e.g., ~/.pi/agent): " pi_home_path
-  # Resolve symlinks to get real path
-  pi_home_path=$(readlink -f "$pi_home_path" 2>/dev/null || echo "$pi_home_path")
-  echo "$pi_home_path"
-}
-
-# Function to ask user for PI docs path
-ask_pi_docs_path() {
-  read -p "Enter the full path to PI documentation (e.g., ~/.local/share/mise/installs/node/.../pi-coding-agent): " pi_docs_path
-  # Resolve symlinks to get real path
-  pi_docs_path=$(readlink -f "$pi_docs_path" 2>/dev/null || echo "$pi_docs_path")
   echo "$pi_docs_path"
 }
 
@@ -224,59 +187,48 @@ main() {
   echo -e "\n${YELLOW}📦 Installing dependencies...${NC}"
   if [ -f "$PI_GONDOLIN_INSTALL_DIR/package.json" ]; then
     cd "$PI_GONDOLIN_INSTALL_DIR"
-    if npm install --ignore-scripts; then
-      echo -e "${GREEN}✓${NC} Dependencies installed successfully"
-    else
+    if ! npm install --ignore-scripts; then
       echo -e "${RED}✗${NC} Failed to install dependencies"
-      echo -e "${YELLOW}You may need to run 'npm install --ignore-scripts' manually in ${PI_GONDOLIN_INSTALL_DIR}${NC}"
+      echo -e "${RED}❌ Installation aborted${NC}"
+      exit 1
     fi
+    echo -e "${GREEN}✓${NC} Dependencies installed successfully"
     cd - >/dev/null
   fi
   
   # Find and configure PI home path
-  echo -e "\n${YELLOW}🏠 Looking for PI home directory path...${NC}"
   PI_HOME_PATH=$(find_pi_home_path)
   
-  if [ -n "$PI_HOME_PATH" ]; then
-    echo -e "${GREEN}✓${NC} Found PI home at: ${PI_HOME_PATH}"
-    read -p "Use this path for piHomePath in config.json? [Y/n] " -n 1 -r
-    echo ""
-    if [[ $REPLY =~ ^[Nn]$ ]]; then
-      PI_HOME_PATH=$(ask_pi_home_path)
-    fi
-  else
-    echo -e "${YELLOW}⚠️  Could not automatically find PI home directory path${NC}"
-    PI_HOME_PATH=$(ask_pi_home_path)
-  fi
+  # Ask user to confirm or edit the path
+  read -e -i "$PI_HOME_PATH" -p "PI home path: " input
+  PI_HOME_PATH="$input"
+  
+  # Ensure PI_HOME_PATH is set (mandatory field)
+  while [ -z "$PI_HOME_PATH" ]; do
+    read -e -p "PI home path: " PI_HOME_PATH
+  done
   
   # Find and configure PI docs path
-  echo -e "\n${YELLOW}📚 Looking for PI documentation path...${NC}"
   PI_DOCS_PATH=$(find_pi_docs_path)
   
-  if [ -n "$PI_DOCS_PATH" ]; then
-    echo -e "${GREEN}✓${NC} Found PI documentation at: ${PI_DOCS_PATH}"
-    read -p "Use this path for piDocsPath in config.json? [Y/n] " -n 1 -r
-    echo ""
-    if [[ $REPLY =~ ^[Nn]$ ]]; then
-      PI_DOCS_PATH=$(ask_pi_docs_path)
-    fi
-  else
-    echo -e "${YELLOW}⚠️  Could not automatically find PI documentation path${NC}"
-    PI_DOCS_PATH=$(ask_pi_docs_path)
-  fi
+  # Ask user to confirm or edit the path
+  read -e -i "$PI_DOCS_PATH" -p "PI documentation path: " input
+  PI_DOCS_PATH="$input"
+  
+  # Ensure PI_DOCS_PATH is set (mandatory field)
+  while [ -z "$PI_DOCS_PATH" ]; do
+    read -e -p "PI documentation path: " PI_DOCS_PATH
+  done
   
   # Update config.json with both paths
   if [ -n "$PI_HOME_PATH" ] && [ -n "$PI_DOCS_PATH" ]; then
     echo -e "\n${YELLOW}📝 Updating config.json with PI paths...${NC}"
-    # Ensure we use the real paths (no symlinks)
-    local real_pi_home_path=$(readlink -f "$PI_HOME_PATH" 2>/dev/null || echo "$PI_HOME_PATH")
-    local real_pi_docs_path=$(readlink -f "$PI_DOCS_PATH" 2>/dev/null || echo "$PI_DOCS_PATH")
     echo '{
-  "piDocsPath": "'"$real_pi_docs_path"'",
-  "piHomePath": "'"$real_pi_home_path"'"
+  "piDocsPath": "'"$PI_DOCS_PATH"'",
+  "piHomePath": "'"$PI_HOME_PATH"'"
 }' > "$PI_GONDOLIN_INSTALL_DIR/config.json"
-    echo -e "${GREEN}✓${NC} Updated config.json with piDocsPath: ${real_pi_docs_path}"
-    echo -e "${GREEN}✓${NC} Updated config.json with piHomePath: ${real_pi_home_path}"
+    echo -e "${GREEN}✓${NC} Updated config.json with piDocsPath: ${PI_DOCS_PATH}"
+    echo -e "${GREEN}✓${NC} Updated config.json with piHomePath: ${PI_HOME_PATH}"
   fi
   
   # Verify

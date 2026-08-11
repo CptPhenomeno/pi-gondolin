@@ -1,13 +1,8 @@
 {
-	"name": "pi-extension-gondolin",
+	"name": "pi-gondolin",
 	"private": true,
-	"version": "0.80.3",
+	"version": "0.0.1",
 	"type": "module",
-	"scripts": {
-		"clean": "echo 'nothing to clean'",
-		"build": "echo 'nothing to build'",
-		"check": "echo 'nothing to check'"
-	},
 	"pi": {
 		"extensions": [
 			"./index.ts"
@@ -15,10 +10,5 @@
 	},
 	"dependencies": {
 		"@earendil-works/gondolin": "0.12.0"
-	},
-	"devDependencies": {
-		"@earendil-works/pi-coding-agent": "^0.82.1",
-		"@types/node": "^22.10.7",
-		"typescript": "^7.0.2"
 	}
 }
