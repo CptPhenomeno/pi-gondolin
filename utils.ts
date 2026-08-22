@@ -1,5 +1,6 @@
 import path from "node:path";
 import { CONFIG, readOnlyMounts } from "./vm.js";
+import type { MountConfig } from "./vm.js";
 
 export function stripAtPrefix(value: string): string {
 	return value.startsWith("@") ? value.slice(1) : value;
@@ -86,6 +87,30 @@ export function matchesToolGlob(relativePath: string, pattern: string): boolean 
 		);
 	}
 	return path.posix.matchesGlob(path.posix.basename(relativePath), normalizedPattern);
+}
+
+export function translateCommandPaths(
+	command: string,
+	hostCwd: string,
+	mounts: MountConfig[],
+): string {
+	const substitutions: Array<{ host: string; guest: string }> = [];
+	for (const mount of mounts) {
+		const host = toPosix(path.resolve(mount.hostPath));
+		if (host) substitutions.push({ host, guest: mount.guestPath });
+	}
+	const hostCwdPosix = toPosix(path.resolve(hostCwd));
+	substitutions.push({ host: hostCwdPosix, guest: CONFIG.VM.GUEST_WORKSPACE });
+	substitutions.sort((a, b) => b.host.length - a.host.length);
+
+	let result = command;
+	for (const { host, guest } of substitutions) {
+		if (!host) continue;
+		const escaped = host.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const re = new RegExp(escaped + "(?=[/\\s\"'`;|&$()]|$)", "g");
+		result = result.replace(re, guest);
+	}
+	return result;
 }
 
 // Re-export VM type for tools.ts

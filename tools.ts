@@ -13,9 +13,10 @@ import {
 	type ReadOperations,
 	type WriteOperations,
 } from "@earendil-works/pi-coding-agent";
-import { CONFIG, getShellPath } from "./vm.js";
+import { CONFIG, getShellPath, readOnlyMounts } from "./vm.js";
 import {
 	toGuestPath,
+	translateCommandPaths,
 	walkGuestFiles,
 	matchesToolGlob,
 	VM,
@@ -232,6 +233,7 @@ export function createGondolinBashOps(vm: VM, hostCwd: string, shellPath: string
 		exec: async (command, cwd, { onData, signal, timeout, env }) => {
 			if (signal?.aborted) throw new Error("aborted");
 			const guestCwd = toGuestPath(hostCwd, cwd);
+			const translatedCommand = translateCommandPaths(command, hostCwd, readOnlyMounts);
 			const controller = new AbortController();
 			const onAbort = () => controller.abort();
 			signal?.addEventListener("abort", onAbort, { once: true });
@@ -246,7 +248,7 @@ export function createGondolinBashOps(vm: VM, hostCwd: string, shellPath: string
 					: undefined;
 
 			try {
-				const proc = vm.exec([shellPath, "-lc", command], {
+				const proc = vm.exec([shellPath, "-lc", translatedCommand], {
 					cwd: guestCwd,
 					env: sanitizeEnv(env),
 					signal: controller.signal,

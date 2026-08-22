@@ -44,8 +44,8 @@ find_pi_home_path() {
   local pi_home_path=""
   
   # Try standard PI home path
-  if [ -d "$HOME/.pi/agent" ]; then
-    pi_home_path="$HOME/.pi/agent"
+  if [ -d "$HOME/.pi" ]; then
+    pi_home_path="$HOME/.pi"
   fi
   
   echo "$pi_home_path"
